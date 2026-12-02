@@ -32,7 +32,9 @@ Git source control and a visual diff for [Herdr Desktop](https://herdr.dev).
 types, numbers and tags in the file's language, using your theme's colours. It
 changes only the text colour, never the added/removed tints. The language comes
 from the file name (`Dockerfile`, `.gitignore`) or its extension, never from the
-content. Both sides of a Conflict are coloured. The first diff in a language loads
+content. File names match exactly, case included, as GitHub Linguist lists them
+(`Makefile` and `makefile` both, but not `DOCKERFILE`); extensions match in any
+case (`.JS` is JavaScript). Both sides of a Conflict are coloured. The first diff in a language loads
 its grammar, and a file near the size limit can take a few seconds to colour.
 
 The panel keeps itself up to date: it watches the repository, refreshes after every
@@ -364,7 +366,12 @@ mod runs from a copy in `~/.config/herdr-app/mods/herdr-app-git-workbench`, kept
 step with that folder by a sync script. A directory junction does not work:
 Herdr's hot reload ignores saves made behind one.
 
+Run `npm install` once before `npm test`: the tests need the dev dependencies
+(`prismjs` and `yaml`), because they check the vendored files against what
+`scripts/build-prism.mjs` would generate.
+
 ```sh
+npm install      # dev dependencies, needed by npm test and npm run build:prism
 npm test         # core tests: node --test against temporary Git repositories
 npm run dev      # mirror the mod files, then copy on every save (hot reload)
 npm run sync     # one-off mirror

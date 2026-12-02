@@ -25,8 +25,9 @@ let table = null;
 /**
  * The Prism grammar id for a path, or null when the Workbench doesn't know its
  * language: its filename if well known (Dockerfile, .gitignore), else its
- * longest known extension (".blade.php" before ".php"). The content is never
- * looked at.
+ * longest known extension (".blade.php" before ".php"). Filenames match exactly,
+ * as in Linguist, which lists the case variants it knows (Makefile, makefile);
+ * extensions match in any case. The content is never looked at.
  * @param {string} path a repository-relative path with forward slashes
  * @returns {Promise<string | null>}
  */

@@ -102,7 +102,7 @@ change, or a file of a commit, opens a side-by-side (or inline) diff.
   The mode is shared by every Diff view and remembered.
 - Syntax colouring: `loadDiff` tokenizes each side once as the diff loads (whole
   file, or each changed section on its own over 5,000 lines). Language by exact
-  file name, else the longest known extension, lower-cased; never by content.
+  file name (case-sensitive, as Linguist lists names and their case variants), else the longest known extension, lower-cased; never by content.
   Unknown language, a grammar that fails, or any line over 2,000 characters on a
   side: that side stays plain, the diff opens anyway. Reloads re-colour.
 - Clicking a change whose Diff tab is open selects that tab instead of opening
@@ -132,7 +132,8 @@ change, or a file of a commit, opens a side-by-side (or inline) diff.
   view needs; Herdr startup and the Source Control panel never load them. No bundle
   fallback: Herdr's runtime supports `import()`.
 - **Generated, committed files** (from `scripts/build-prism.mjs`, run with
-  `npm run build:prism`; `-- --check` verifies, and `npm test` runs it):
+  `npm run build:prism`; `-- --check` verifies, and `npm test` runs it, so
+  `npm test` needs `npm install` first):
   - `src/vendor/prism/`: Prism 1.30.0 (pinned dev dependency `prismjs`), core plus
     all 297 grammars as ES modules (~1.6 MB), each importing the grammars it needs.
     MIT, Copyright (c) 2012 Lea Verou, in `src/vendor/prism/LICENSE`.
@@ -207,7 +208,7 @@ install step for the Graph.
 
 ## Done when
 
-- `npm test` passes and `herdr-app check` on the mod folder reports no errors.
+- `npm test` (after `npm install`) passes and `herdr-app check` on the mod folder reports no errors.
 - The palette's "Git Workbench: Open Source Control beside this pane" opens the
   panel as a pane; with the layout column, `layout.toggle {id: "git-workbench"}`
   shows and hides it and ✕ hides it.
