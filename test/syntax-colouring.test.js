@@ -169,3 +169,83 @@ test("PHP inside an HTML attribute is coloured as PHP, not as the attribute's st
   assert.ok(kinds.includes("keyword:echo"), kinds.join(", "));
   assert.ok(!kinds.includes("string:$url"), kinds.join(", "));
 });
+
+test("a file over the line limit colours each loaded section, tokenized on its own", async () => {
+  const code = (i) => `export const v${i} = ${i};`;
+  const file = (edits) => lines(Array.from({ length: 6000 }, (_, i) => edits[i] ?? code(i)));
+  const root = initRepo({ files: { "huge.ts": file({}) } });
+  write(root, "huge.ts", file({ 10: `let first = "a";`, 3000: `let second = "b";`, 5990: `let third = "c";` }));
+  const doc = await load(root, "huge.ts");
+  assert.equal(doc.truncated, true);
+  const rows = doc.rows("split");
+  assert.equal(rows.filter((r) => r.kind === "gap").length, 4);
+  const changed = rows.filter((r) => r.kind === "mod");
+  assert.deepEqual(changed.map((r) => halfKinds(r.right)), [
+    ["keyword:let", `string:"a"`],
+    ["keyword:let", `string:"b"`],
+    ["keyword:let", `string:"c"`],
+  ]);
+  assert.deepEqual(halfKinds(changed[1].left), ["keyword:export", "keyword:const", "number:3000"]);
+  // Context lines on both sides of each section are coloured too.
+  const ctx = rows.filter((r) => r.kind === "ctx");
+  assert.ok(ctx.length > 0);
+  for (const r of ctx) assert.deepEqual(halfKinds(r.left), halfKinds(r.right));
+  for (const r of ctx) assert.equal(halfKinds(r.right)[0], "keyword:export");
+});
+
+test("a side with a line over 2,000 characters stays plain, while the other side keeps its colour", async () => {
+  const long = `const blob = "${"x".repeat(2000)}";`;
+  const root = initRepo({ files: { "l.ts": lines(["// head", `const a = "old";`, "export {};"]) } });
+  write(root, "l.ts", lines(["// head", `const a = "new";`, long, "export {};"]));
+  const rows = (await load(root, "l.ts")).rows("split");
+  assert.deepEqual(halfKinds(rows[0].left), ["comment:// head"]);
+  assert.deepEqual(halfKinds(rows[1].left), ["keyword:const", `string:"old"`]);
+  for (const r of rows) if (r.right) assert.equal(r.right.tokens, undefined, `right line ${r.right.line} is plain`);
+});
+
+test("a line of exactly 2,000 characters is still coloured", async () => {
+  const line = `const s = "${"y".repeat(2000 - 13)}";`;
+  assert.equal(line.length, 2000);
+  const root = initRepo({ files: { "e.ts": lines(["x();"]) } });
+  write(root, "e.ts", lines([line]));
+  const rows = (await load(root, "e.ts")).rows("split");
+  assert.equal(halfKinds(rows.find((r) => r.right).right)[0], "keyword:const");
+});
+
+test("a Conflict's combined diff is coloured: HEAD's version on the left, the working tree with its markers on the right", async () => {
+  const root = initRepo({ files: { "m.ts": lines(["// top", `const v = "base";`, "export {};"]) } });
+  git(root, "checkout", "-q", "-b", "other");
+  write(root, "m.ts", lines(["// top", `const v = "theirs";`, "export {};"]));
+  git(root, "commit", "-q", "-am", "other");
+  git(root, "checkout", "-q", "main");
+  write(root, "m.ts", lines(["// top", `let v = "ours";`, "export {};"]));
+  git(root, "commit", "-q", "-am", "main");
+  assert.throws(() => git(root, "merge", "-q", "other"));
+  const doc = await load(root, "m.ts", "conflicts", "U");
+  assert.equal(doc.combined, true);
+  const rows = doc.rows("split");
+  const left = rows.filter((r) => r.left).map((r) => halfKinds(r.left));
+  assert.deepEqual(left, [["comment:// top"], ["keyword:let", `string:"ours"`], ["keyword:export"]]);
+  const right = Object.fromEntries(rows.filter((r) => r.right).map((r) => [r.right.text, halfKinds(r.right)]));
+  assert.deepEqual(right['let v = "ours";'], ["keyword:let", `string:"ours"`]);
+  assert.deepEqual(right['const v = "theirs";'], ["keyword:const", `string:"theirs"`]);
+  assert.deepEqual(right["export {};"], ["keyword:export"]);
+});
+
+test("a grammar that throws leaves that side plain, and the diff still loads", async () => {
+  // Prism's tokenize hooks are run for every tokenize: one that throws stands in for a broken grammar.
+  const Prism = (await import("../mods/herdr-app-git-workbench/src/vendor/prism/core.js")).default;
+  const broken = (env) => { if (env.code.includes("BREAKS_THE_GRAMMAR")) throw new Error("grammar failed"); };
+  Prism.hooks.add("before-tokenize", broken);
+  try {
+    const root = initRepo({ files: { "g.ts": lines(["// BREAKS_THE_GRAMMAR", `const a = "old";`]) } });
+    write(root, "g.ts", lines(["// fine", `const a = "new";`]));
+    const rows = (await load(root, "g.ts")).rows("split");
+    assert.deepEqual(rows.map((r) => [r.left?.text, r.right?.text]), [["// BREAKS_THE_GRAMMAR", "// fine"], [`const a = "old";`, `const a = "new";`]]);
+    for (const r of rows) assert.equal(r.left.tokens, undefined);
+    assert.deepEqual(halfKinds(rows[1].right), ["keyword:const", `string:"new"`]);
+  } finally {
+    const hooks = Prism.hooks.all["before-tokenize"];
+    hooks.splice(hooks.indexOf(broken), 1);
+  }
+});

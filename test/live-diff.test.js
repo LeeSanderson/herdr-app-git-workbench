@@ -134,3 +134,22 @@ test("a Diff view opened for a Repository that isn't followed loads once and is 
   assert.deepEqual(rightTexts(live.doc), ["one", "TWO"]);
   live.dispose();
 });
+
+test("a reload after the file changes on disk is coloured again to match the new text", async () => {
+  const root = initRepo({ files: { "s.ts": lines(["// one", "x();"]) } });
+  write(root, "s.ts", lines(["// one", "let y = 1;"]));
+  const workbench = createWorkbench(platform);
+  await workbench.follow({ machine: null, folder: root });
+  const repository = workbench.state.repository;
+  const change = repository.snapshot.groups.changes.find((c) => c.path === "s.ts");
+  const live = createLiveDiff(workbench, diffTargetFor(repository.key, change));
+  const rightKinds = () => live.doc.rows("split").map((r) => (r.right?.tokens ?? []).map((t) => `${t.kind}:${r.right.text.slice(t.start, t.end)}`));
+  await until(live, () => live.doc !== null);
+  assert.deepEqual(rightKinds(), [["comment:// one"], ["keyword:let", "number:1"]]);
+
+  write(root, "s.ts", lines([`const z = "two";`, "let y = 1;"]));
+  await repository.refresh();
+  await until(live, () => live.doc.rows("split")[0].right.text !== "// one");
+  assert.deepEqual(rightKinds(), [["keyword:const", `string:"two"`], ["keyword:let", "number:1"]]);
+  live.dispose();
+});

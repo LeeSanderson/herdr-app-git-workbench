@@ -29,7 +29,9 @@ const WHOLE_FILE = "-U99999999";
 const SECTIONS = "-U3";
 /** Files whose larger side has more lines than this show only the changed sections. */
 export const LINE_LIMIT = 5000;
-const DIFF_FLAGS = ["diff", "--no-color", "--no-ext-diff", "--no-textconv"];
+/** A side with a line longer than this many characters is not coloured. */
+export const LONG_LINE = 2000;
+const DIFF_FLAGS =["diff", "--no-color", "--no-ext-diff", "--no-textconv"];
 
 /**
  * What loading a Diff target gives: its document, or why Git couldn't diff it.
@@ -128,7 +130,9 @@ export async function loadDiff(git, target, { pause } = {}) {
  * (context and deleted lines for the old side, context and added lines for the
  * new), tokenizes each loaded section once with the grammar for `path`, and
  * attaches each line's spans as its oldTokens/newTokens. An Unloaded section
- * (gap) starts a new section. Leaves the lines alone when the language is unknown.
+ * (gap) starts a new section. Leaves the lines alone when the language is
+ * unknown, when its grammar fails, or when any of the side's lines is longer
+ * than LONG_LINE characters.
  * Sections are tokenized one after another, so no two run between pauses.
  * @param {(PatchLine | GapLine)[]} body @param {"old" | "new"} side @param {string} path
  * @param {(() => Promise<void>) | undefined} pause
@@ -141,6 +145,8 @@ async function colour(body, side, path, pause) {
     if (l.kind === "gap") sections.push([]);
     else if (l.kind !== skip) sections[sections.length - 1].push(l);
   }
+  // A very long line (minified code) is slow to tokenize and rarely worth colouring.
+  if (sections.some((s) => s.some((l) => l.text.length > LONG_LINE))) return;
   const key = side === "old" ? "oldTokens" : "newTokens";
   for (const section of sections) {
     if (!section.length) continue;
