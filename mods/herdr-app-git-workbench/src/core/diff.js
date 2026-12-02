@@ -1,8 +1,9 @@
 // @ts-check
 // Loading a Diff target into a DiffDocument: runs `git diff` for the whole file
-// and parses the patch into a line model. Rows for display come from rows.js.
+// and parses the patch into a line model, coloured, with both modes' display
+// rows (built by rows.js) ready.
 
-import { rowsOf, rowWidth } from "./rows.js";
+import { buildRows } from "./rows.js";
 import { actionError } from "./errors.js";
 import { tokenizeLines } from "./syntax.js";
 
@@ -124,37 +125,9 @@ export async function loadDiff(git, target, { pause } = {}) {
   const patch = parsePatch(r.stdout, truncated ? oldLines : undefined);
   await colourSide(patch.body, "old", target.oldPath, pause);
   await colourSide(patch.body, "new", target.newPath, pause);
-  const split = await prepareRows(patch.body, "split", pause);
-  const inline = await prepareRows(patch.body, "inline", pause);
+  const split = await buildRows(patch.body, "split", pause);
+  const inline = await buildRows(patch.body, "inline", pause);
   return { ok: true, doc: createDiffDocument(target, patch, { truncated, lines }, { split, inline }) };
-}
-
-/** Rows built between pauses: a few hundred, well inside Herdr's run limit. */
-const ROWS_PER_PAUSE = 500;
-
-/**
- * @template {import("./rows.js").RowMode} M
- * @typedef {{ rows: ReturnType<typeof import("./rows.js").buildRows<M>>, widest: number }} PreparedRows
- */
-
-/**
- * One mode's rows and its widest row's text in display columns, built with a
- * pause every ROWS_PER_PAUSE rows.
- * @template {import("./rows.js").RowMode} M
- * @param {(PatchLine | GapLine)[]} body @param {M} mode
- * @param {(() => Promise<void>) | undefined} pause
- * @returns {Promise<PreparedRows<M>>}
- */
-async function prepareRows(body, mode, pause) {
-  /** @type {any[]} */
-  const rows = [];
-  let widest = 0;
-  for (const r of rowsOf(body, mode)) {
-    rows.push(r);
-    widest = Math.max(widest, rowWidth(r));
-    if (pause && rows.length % ROWS_PER_PAUSE === 0) await pause();
-  }
-  return { rows: /** @type {any} */ (Object.freeze(rows)), widest };
 }
 
 /**
@@ -290,11 +263,16 @@ function noticeFor(target, info, size) {
 const thousands = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 
 /**
+ * @template {import("./rows.js").RowMode} M
+ * @typedef {Awaited<ReturnType<typeof buildRows<M>>>} ModeDisplay
+ */
+
+/**
  * @param {DiffTarget} target @param {ReturnType<typeof parsePatch>} patch
  * @param {{ truncated: boolean, lines: number }} size `lines` is the larger side's line count
- * @param {{ split: PreparedRows<"split">, inline: PreparedRows<"inline"> }} prepared
+ * @param {{ split: ModeDisplay<"split">, inline: ModeDisplay<"inline"> }} display each mode's rows and widest line
  */
-function createDiffDocument(target, patch, size, prepared) {
+function createDiffDocument(target, patch, size, display) {
   let adds = 0;
   let dels = 0;
   for (const l of patch.body) {
@@ -317,14 +295,14 @@ function createDiffDocument(target, patch, size, prepared) {
     /**
      * The display rows of `mode`, built while loading.
      * @template {import("./rows.js").RowMode} M @param {M} mode
-     * @returns {PreparedRows<M>["rows"]}
+     * @returns {import("./rows.js").ModeRows<M>}
      */
     rows(mode) {
-      return /** @type {any} */ (prepared[mode].rows);
+      return /** @type {import("./rows.js").ModeRows<M>} */ (display[mode].rows);
     },
     /** The widest row's text in `mode`, in display columns. @param {import("./rows.js").RowMode} mode */
     widest(mode) {
-      return prepared[mode].widest;
+      return display[mode].widest;
     },
     /**
      * The patch exactly as git printed it: file header lines, raw hunk headers,

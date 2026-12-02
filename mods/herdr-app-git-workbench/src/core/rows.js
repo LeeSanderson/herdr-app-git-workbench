@@ -31,23 +31,42 @@ import { displayWidth } from "./display.js";
  */
 /** @typedef {"split" | "inline"} RowMode */
 /** @typedef {import("./diff.js").GapLine} GapLine */
+/**
+ * The display rows of one mode.
+ * @template {RowMode} M
+ * @typedef {readonly ((M extends "split" ? SplitRow : InlineRow) | GapRow)[]} ModeRows
+ */
+
+/** Rows built between pauses: far inside Herdr's run limit, even for long lines. */
+const ROWS_PER_PAUSE = 500;
 
 /**
+ * The display rows of `mode` and the widest row's text in display columns.
+ * Awaits `pause` every ROWS_PER_PAUSE rows: one change block can cover a whole
+ * large file, and Herdr stops JavaScript that runs too long without a yield.
  * @template {RowMode} M
  * @param {(PatchLine | GapLine)[]} body @param {M} mode
- * @returns {readonly ((M extends "split" ? SplitRow : InlineRow) | GapRow)[]}
+ * @param {(() => Promise<void>) | undefined} [pause]
+ * @returns {Promise<{ rows: ModeRows<M>, widest: number }>}
  */
-export function buildRows(body, mode) {
-  return /** @type {any} */ (Object.freeze([...rowsOf(body, mode)]));
+export async function buildRows(body, mode, pause) {
+  /** @type {(SplitRow | InlineRow | GapRow)[]} */
+  const rows = [];
+  let widest = 0;
+  for (const r of rowsOf(body, mode)) {
+    rows.push(r);
+    widest = Math.max(widest, textWidth(r));
+    if (pause && rows.length % ROWS_PER_PAUSE === 0) await pause();
+  }
+  return { rows: /** @type {ModeRows<M>} */ (Object.freeze(rows)), widest };
 }
 
 /**
- * The rows of `mode` one at a time, so a caller can pause between them
- * (one change block can cover a whole large file).
+ * The rows of `mode` one at a time.
  * @param {(PatchLine | GapLine)[]} body @param {RowMode} mode
  * @returns {Generator<SplitRow | InlineRow | GapRow>}
  */
-export function rowsOf(body, mode) {
+function rowsOf(body, mode) {
   if (mode === "split") return splitRows(body);
   if (mode === "inline") return inlineRows(body);
   throw new Error(`Unsupported row mode ${mode}`);
@@ -57,7 +76,7 @@ export function rowsOf(body, mode) {
  * A row's text width in display columns: the wider half of a split row, 0 for a gap.
  * @param {SplitRow | InlineRow | GapRow} r
  */
-export function rowWidth(r) {
+function textWidth(r) {
   if (r.kind === "gap") return 0;
   if ("left" in r) return Math.max(r.left ? displayWidth(r.left.text) : 0, r.right ? displayWidth(r.right.text) : 0);
   return displayWidth(r.text);
@@ -236,9 +255,18 @@ function inlineRows(body) {
   };
   return walk(body, (l) => row(l, {}),
     function* (dels, adds, block) {
-      // Each pair's changed ranges, worked out once for both of its rows.
-      const ranges = dels.map((d, j) => pairRanges(d, adds[j]));
-      for (let j = 0; j < dels.length; j++) yield row(dels[j], ranges[j] ? { changed: ranges[j].del, block } : { block });
-      for (let j = 0; j < adds.length; j++) yield row(adds[j], ranges[j] ? { changed: ranges[j].add, block } : { block });
+      // Each pair's changed ranges, worked out with its deletion row (one row at
+      // a time, so the caller can pause) and kept for its addition row.
+      /** @type {ReturnType<typeof pairRanges>[]} */
+      const ranges = [];
+      for (let j = 0; j < dels.length; j++) {
+        const pair = pairRanges(dels[j], adds[j]);
+        ranges.push(pair);
+        yield row(dels[j], pair ? { changed: pair.del, block } : { block });
+      }
+      for (let j = 0; j < adds.length; j++) {
+        const pair = ranges[j];
+        yield row(adds[j], pair ? { changed: pair.add, block } : { block });
+      }
     });
 }

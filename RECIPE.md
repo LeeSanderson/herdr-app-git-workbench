@@ -194,7 +194,9 @@ install step for the Graph.
 - Herdr stops mod JavaScript that runs about 0.5 s without a real yield. Prism
   tokenizes in pieces of about 16,000 characters with `platform.sleep(0)` between
   them; a comment or string longer than a piece may be coloured wrongly after the
-  cut. A file near the 5,000-line limit takes a few seconds to colour.
+  cut. A file near the 5,000-line limit takes a few seconds to colour. Both
+  modes' display rows are built while loading too, with a pause every 500 rows,
+  so showing the diff or switching mode doesn't build them.
 - Over 5,000 lines each changed section is tokenized alone, so one starting inside
   a multi-line comment or string may be coloured wrongly.
 - No 3-way merge.
