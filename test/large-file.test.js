@@ -106,3 +106,20 @@ test("a new untracked file over the limit is truncated but shows every line", as
   assert.equal(doc.truncated, true);
   assert.equal(doc.rows("split").length, 5001);
 });
+
+test("loading a large diff pauses while building rows, and the document knows each mode's widest line", async () => {
+  // A language with no grammar, so no pause comes from tokenizing.
+  const root = await initRepo();
+  const n = 4950;
+  await write(root, "big.unknownext", file(n));
+  await git(root, "add", "big.unknownext");
+  await git(root, "commit", "-m", "base");
+  await write(root, "big.unknownext", lines(Array.from({ length: n }, (_, i) => `\tchanged ${i + 1}`)));
+  let pauses = 0;
+  const doc = docOf(await loadDiff(gitRunner, diffTargetFor({ machine: null, toplevel: root }, { path: "big.unknownext", status: "M", group: "changes" }),
+    { pause: async () => { pauses++; } }));
+  assert.ok(pauses >= 10, `paused ${pauses} times`);
+  // "\tchanged 4950" is 4 + 12 columns; "  row 4950" is 10.
+  assert.equal(doc.widest("split"), 16);
+  assert.equal(doc.widest("inline"), 16);
+});

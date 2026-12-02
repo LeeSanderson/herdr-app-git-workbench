@@ -1,6 +1,8 @@
 // @ts-check
 // Display rows for a Diff view, built from a patch's body lines.
 
+import { displayWidth } from "./display.js";
+
 /** @typedef {import("./diff.js").PatchLine} PatchLine */
 /**
  * One side of a split row. `line` is that side's line number.
@@ -36,9 +38,29 @@
  * @returns {readonly ((M extends "split" ? SplitRow : InlineRow) | GapRow)[]}
  */
 export function buildRows(body, mode) {
-  if (mode === "split") return /** @type {any} */ (Object.freeze(splitRows(body)));
-  if (mode === "inline") return /** @type {any} */ (Object.freeze(inlineRows(body)));
+  return /** @type {any} */ (Object.freeze([...rowsOf(body, mode)]));
+}
+
+/**
+ * The rows of `mode` one at a time, so a caller can pause between them
+ * (one change block can cover a whole large file).
+ * @param {(PatchLine | GapLine)[]} body @param {RowMode} mode
+ * @returns {Generator<SplitRow | InlineRow | GapRow>}
+ */
+export function rowsOf(body, mode) {
+  if (mode === "split") return splitRows(body);
+  if (mode === "inline") return inlineRows(body);
   throw new Error(`Unsupported row mode ${mode}`);
+}
+
+/**
+ * A row's text width in display columns: the wider half of a split row, 0 for a gap.
+ * @param {SplitRow | InlineRow | GapRow} r
+ */
+export function rowWidth(r) {
+  if (r.kind === "gap") return 0;
+  if ("left" in r) return Math.max(r.left ? displayWidth(r.left.text) : 0, r.right ? displayWidth(r.right.text) : 0);
+  return displayWidth(r.text);
 }
 
 /**
@@ -130,25 +152,27 @@ const half = (l, side) => {
 };
 
 /**
- * Walks the body as context lines and change blocks. A change block is a run of
- * deletions followed by a run of additions; both modes use these blocks.
- * A gap (truncated diffs) ends a block and becomes the same GapRow in both modes.
+ * Walks the body as context lines and change blocks, yielding their rows. A
+ * change block is a run of deletions followed by a run of additions; both modes
+ * use these blocks. A gap (truncated diffs) ends a block and becomes the same
+ * GapRow in both modes.
+ * @template R
  * @param {(PatchLine | GapLine)[]} body
- * @param {(row: GapRow) => void} onGap
- * @param {(l: PatchLine) => void} onContext
- * @param {(dels: PatchLine[], adds: PatchLine[], block: number) => void} onBlock
+ * @param {(l: PatchLine) => R} context a context line's row
+ * @param {(dels: PatchLine[], adds: PatchLine[], block: number) => Iterable<R>} changes a change block's rows
+ * @returns {Generator<R | GapRow>}
  */
-function walk(body, onGap, onContext, onBlock) {
+function* walk(body, context, changes) {
   let block = 0;
   for (let i = 0; i < body.length;) {
     const l = body[i];
     if (l.kind === "gap") {
-      onGap({ kind: "gap", count: l.count, title: l.title });
+      yield { kind: "gap", count: l.count, title: l.title };
       i++;
       continue;
     }
     if (l.kind === "ctx") {
-      onContext(l);
+      yield context(l);
       i++;
       continue;
     }
@@ -158,7 +182,7 @@ function walk(body, onGap, onContext, onBlock) {
     const adds = [];
     while (i < body.length && body[i].kind === "del") dels.push(/** @type {PatchLine} */ (body[i++]));
     while (i < body.length && body[i].kind === "add") adds.push(/** @type {PatchLine} */ (body[i++]));
-    onBlock(dels, adds, block++);
+    yield* changes(dels, adds, block++);
   }
 }
 
@@ -176,11 +200,9 @@ function pairRanges(d, a) {
 
 /** @param {(PatchLine | GapLine)[]} body */
 function splitRows(body) {
-  /** @type {(SplitRow | GapRow)[]} */
-  const out = [];
-  walk(body, (g) => out.push(g),
-    (l) => out.push({ kind: "ctx", left: half(l, "old"), right: half(l, "new") }),
-    (dels, adds, block) => {
+  return walk(body,
+    (l) => /** @type {SplitRow} */ ({ kind: "ctx", left: half(l, "old"), right: half(l, "new") }),
+    function* (dels, adds, block) {
       for (let j = 0; j < Math.max(dels.length, adds.length); j++) {
         const d = dels[j];
         const a = adds[j];
@@ -191,16 +213,15 @@ function splitRows(body) {
           left.changed = ranges.del;
           right.changed = ranges.add;
         }
-        out.push({ kind: left && right ? "mod" : left ? "del" : "add", left, right, block });
+        /** @type {SplitRow} */
+        const r = { kind: left && right ? "mod" : left ? "del" : "add", left, right, block };
+        yield r;
       }
     });
-  return out;
 }
 
 /** @param {(PatchLine | GapLine)[]} body */
 function inlineRows(body) {
-  /** @type {(InlineRow | GapRow)[]} */
-  const out = [];
   /** @param {PatchLine} l @param {Partial<InlineRow>} extra @returns {InlineRow} */
   const row = (l, extra) => {
     /** @type {InlineRow} */
@@ -213,17 +234,11 @@ function inlineRows(body) {
     if (tokens) r.tokens = tokens;
     return Object.assign(r, extra);
   };
-  walk(body, (g) => out.push(g),
-    (l) => out.push(row(l, {})),
-    (dels, adds, block) => {
-      dels.forEach((d, j) => {
-        const ranges = pairRanges(d, adds[j]);
-        out.push(row(d, ranges ? { changed: ranges.del, block } : { block }));
-      });
-      adds.forEach((a, j) => {
-        const ranges = pairRanges(dels[j], a);
-        out.push(row(a, ranges ? { changed: ranges.add, block } : { block }));
-      });
+  return walk(body, (l) => row(l, {}),
+    function* (dels, adds, block) {
+      // Each pair's changed ranges, worked out once for both of its rows.
+      const ranges = dels.map((d, j) => pairRanges(d, adds[j]));
+      for (let j = 0; j < dels.length; j++) yield row(dels[j], ranges[j] ? { changed: ranges[j].del, block } : { block });
+      for (let j = 0; j < adds.length; j++) yield row(adds[j], ranges[j] ? { changed: ranges[j].add, block } : { block });
     });
-  return out;
 }

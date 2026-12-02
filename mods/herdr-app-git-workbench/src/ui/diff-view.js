@@ -33,7 +33,7 @@ import { props, theme, settings, shared, setShared } from "herdr";
 import { statusLetter, statusColor, printable, band, iconButton } from "./widgets.js";
 import { folderOf, nameOf } from "../core/status.js";
 import { claimTab } from "./diff-tabs.js";
-import { displaySegments } from "../core/display.js";
+import { displaySegments, displayWidth } from "../core/display.js";
 import { changeAnchors, foldRows } from "../core/rows.js";
 import { createLiveDiff } from "../core/live-diff.js";
 import { createChangeCursor } from "../core/change-cursor.js";
@@ -82,9 +82,6 @@ const BADGES = {
 /** 12345 → "12,345" (no Intl in every runtime). @param {number} n */
 const thousands = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 
-/** A raw line's width in display columns (tabs expanded). @param {string} text */
-const displayCols = (text) => displaySegments(text, undefined).reduce((n, g) => n + g.s.length, 0);
-
 /** @typedef {ReturnType<typeof displaySegments>[number]} Segment */
 
 /**
@@ -122,22 +119,6 @@ function columns(segs, from, n) {
     if (b > a) out.push({ s: g.s.slice(a - start, b - start), hl: g.hl, kind: g.kind });
   }
   return { segs: out, left: hidden.trim() !== "", right: col > from + n };
-}
-
-/** @type {WeakMap<readonly object[], number>} */
-const longestCache = new WeakMap();
-/** The widest row's text in display columns. @param {readonly any[]} rows */
-function longest(rows) {
-  let n = longestCache.get(rows);
-  if (n === undefined) {
-    n = 0;
-    for (const r of rows) {
-      if (r.kind === "gap") continue;
-      n = Math.max(n, r.left !== undefined ? Math.max(r.left ? displayCols(r.left.text) : 0, r.right ? displayCols(r.right.text) : 0) : displayCols(r.text));
-    }
-    longestCache.set(rows, n);
-  }
-  return n;
 }
 
 /** `⋯ N unchanged lines`. @param {number} count */
@@ -313,7 +294,7 @@ export class DiffView {
 
   /** @param {RowMode} mode */
   maxPan(mode) {
-    return this.doc ? Math.max(0, longest(this.doc.rows(mode)) - this.textCols(mode) + 2) : 0;
+    return this.doc ? Math.max(0, this.doc.widest(mode) - this.textCols(mode) + 2) : 0;
   }
 
   /** @param {number} v @param {RowMode} mode */
@@ -329,7 +310,7 @@ export class DiffView {
   panToChange(mode) {
     if (!this.doc) return;
     /** @param {string} text @param {[number, number] | undefined} changed */
-    const first = (text, changed) => displayCols(text.slice(0, changed ? changed[0] : text.length - text.trimStart().length));
+    const first = (text, changed) => displayWidth(text.slice(0, changed ? changed[0] : text.length - text.trimStart().length));
     let col = Infinity;
     for (const r of /** @type {readonly any[]} */ (this.doc.rows(mode))) {
       if (r.block !== this.current) continue;

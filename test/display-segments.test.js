@@ -49,3 +49,11 @@ test("with no tokens, segments are as before, all plain", () => {
   assert.deepEqual(displaySegments("\tx\ty", undefined, []), [{ s: "    x   y", hl: false, kind: "plain" }]);
   assert.deepEqual(displaySegments("", undefined), []);
 });
+
+test("displayWidth counts the same columns as the segments: plain text, tabs and a CR", async () => {
+  const { displayWidth } = await import("../mods/herdr-app-git-workbench/src/core/display.js");
+  const summed = (text) => displaySegments(text, undefined).reduce((n, g) => n + g.s.length, 0);
+  for (const text of ["", "plain text", "\tindented", "a\tb\t\tc", "  x\t", "line\r", "\t\r", "tab\tthen CR\r", "é😀\tz"]) {
+    assert.equal(displayWidth(text), summed(text), JSON.stringify(text));
+  }
+});

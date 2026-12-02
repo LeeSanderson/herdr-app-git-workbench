@@ -9,6 +9,17 @@
 const TAB = 4;
 
 /**
+ * A raw line's width in display columns, as its display segments would add up
+ * to, but without building them (it runs over every line of a large diff).
+ * @param {string} text
+ */
+export function displayWidth(text) {
+  let col = 0;
+  for (let i = 0; i < text.length; i++) col += text.charCodeAt(i) === 9 ? TAB - (col % TAB) : 1;
+  return col;
+}
+
+/**
  * Splits a raw line into display segments: tabs expanded to 4-column stops
  * (counted from the line start, across segments), a CR shown as ␍, and the
  * `changed` range [start, end) of the raw text marked `hl`. Segments also split
