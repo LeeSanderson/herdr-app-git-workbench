@@ -155,6 +155,12 @@ export async function tokenizeLines(path, lines, pause = () => Promise.resolve()
       await pause();
       const piece = lines.slice(from, to);
       const { spans, clean } = spansByLine(grammar.tokenize(piece.join("\n")), piece);
+      // The lines after the cut (about a quarter of the piece) are tokenized again
+      // in the next piece: deliberate. A string opened there and closed only after
+      // the piece's end looks unclosed to Prism, which then leaves it plain and its
+      // line breaks look clean, so only that margin proves a cut point safe.
+      // Shrinking it saves time but colours more long strings wrongly; growing
+      // the piece instead would risk Herdr's ~0.5 s limit between pauses.
       const keep = to === lines.length ? piece.length : cleanCut(clean, piece.length);
       for (let i = 0; i < keep; i++) out.push(spans[i]);
       from += keep;

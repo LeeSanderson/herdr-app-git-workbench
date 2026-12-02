@@ -30,7 +30,7 @@ const SECTIONS = "-U3";
 /** Files whose larger side has more lines than this show only the changed sections. */
 export const LINE_LIMIT = 5000;
 /** A side with a line longer than this many characters is not coloured. */
-export const LONG_LINE = 2000;
+const LONG_LINE = 2000;
 const DIFF_FLAGS = ["diff", "--no-color", "--no-ext-diff", "--no-textconv"];
 
 /**
@@ -120,8 +120,8 @@ export async function loadDiff(git, target, { pause } = {}) {
   const failed = args.includes("--no-index") ? r.code > 1 || r.code < 0 : !r.ok;
   if (failed) return { ok: false, error: actionError(r.stderr, "git diff failed") };
   const patch = parsePatch(r.stdout, truncated ? oldLines : undefined);
-  await colour(patch.body, "old", target.oldPath, pause);
-  await colour(patch.body, "new", target.newPath, pause);
+  await colourSide(patch.body, "old", target.oldPath, pause);
+  await colourSide(patch.body, "new", target.newPath, pause);
   return { ok: true, doc: createDiffDocument(target, patch, { truncated, lines }) };
 }
 
@@ -137,7 +137,7 @@ export async function loadDiff(git, target, { pause } = {}) {
  * @param {(PatchLine | GapLine)[]} body @param {"old" | "new"} side @param {string} path
  * @param {(() => Promise<void>) | undefined} pause
  */
-async function colour(body, side, path, pause) {
+async function colourSide(body, side, path, pause) {
   const skip = side === "old" ? "add" : "del";
   /** @type {PatchLine[][]} */
   const sections = [[]];

@@ -23,20 +23,23 @@ export function displaySegments(text, changed, tokens = []) {
   /** @type {{ s: string, hl: boolean, kind: TokenKind }[]} */
   const out = [];
   let col = 0;
-  let ti = 0;
+  /** The first token that doesn't end before the current character. */
+  let next = 0;
+  /** The current segment: its text, whether it's in the Changed span, and its token (-1: none). */
   let s = "";
   let hl = false;
-  let tok = -1;
+  let token = -1;
+  const push = () => out.push({ s, hl, kind: token < 0 ? "plain" : tokens[token].kind });
   for (let i = 0; i < text.length; i++) {
-    while (ti < tokens.length && tokens[ti].end <= i) ti++;
-    const t = ti < tokens.length && tokens[ti].start <= i ? ti : -1;
-    const h = !!changed && i >= changed[0] && i < changed[1];
-    if (s && (h !== hl || t !== tok)) {
-      out.push({ s, hl, kind: tok < 0 ? "plain" : tokens[tok].kind });
+    while (next < tokens.length && tokens[next].end <= i) next++;
+    const inToken = next < tokens.length && tokens[next].start <= i ? next : -1;
+    const inChanged = !!changed && i >= changed[0] && i < changed[1];
+    if (s && (inChanged !== hl || inToken !== token)) {
+      push();
       s = "";
     }
-    hl = h;
-    tok = t;
+    hl = inChanged;
+    token = inToken;
     const c = text[i];
     if (c === "\t") {
       const n = TAB - (col % TAB);
@@ -47,6 +50,6 @@ export function displaySegments(text, changed, tokens = []) {
       col++;
     }
   }
-  if (s) out.push({ s, hl, kind: tok < 0 ? "plain" : tokens[tok].kind });
+  if (s) push();
   return out;
 }
