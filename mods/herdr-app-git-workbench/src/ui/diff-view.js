@@ -85,12 +85,31 @@ const thousands = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 /** A raw line's width in display columns (tabs expanded). @param {string} text */
 const displayCols = (text) => displaySegments(text, undefined).reduce((n, g) => n + g.s.length, 0);
 
+/** @typedef {ReturnType<typeof displaySegments>[number]} Segment */
+
+/**
+ * Syntax colouring: each token kind's theme colour. Never ansi1/ansi2, which
+ * mean removed/added. Comments are also italic (see `text`).
+ * @type {Record<import("../core/syntax.js").TokenKind, string>}
+ */
+const KIND_COLOURS = {
+  comment: "dim",
+  keyword: "ansi5",
+  string: "ansi3",
+  function: "ansi4",
+  type: "ansi6",
+  number: "ansi13",
+  tag: "ansi12",
+  plain: "foreground",
+};
+
 /**
  * The display segments of columns [from, from + n), and whether non-blank text is
  * hidden on the left or any text cut off on the right.
- * @param {{ s: string, hl: boolean }[]} segs @param {number} from @param {number} n
+ * @param {Segment[]} segs @param {number} from @param {number} n
  */
 function columns(segs, from, n) {
+  /** @type {Segment[]} */
   const out = [];
   let col = 0;
   let hidden = "";
@@ -100,7 +119,7 @@ function columns(segs, from, n) {
     if (start < from) hidden += g.s.slice(0, Math.min(from, col) - start);
     const a = Math.max(start, from);
     const b = Math.min(col, from + n);
-    if (b > a) out.push({ s: g.s.slice(a - start, b - start), hl: g.hl });
+    if (b > a) out.push({ s: g.s.slice(a - start, b - start), hl: g.hl, kind: g.kind });
   }
   return { segs: out, left: hidden.trim() !== "", right: col > from + n };
 }
@@ -165,8 +184,7 @@ export class DiffView {
     /** The last shown rows and what they were made from. @type {{ key: unknown[], rows: readonly any[] } | null} */
     this.shownCache = null;
     // A new Diff tab takes the keyboard so n/p/i work straight away (unverified in the app).
-    this.handle.focus();
-    if (this.target) {
+    this.handle.focus();    if (this.target) {
       claimTab(this.target);
       const live = (this.live = createLiveDiff(workbench, this.target));
       // Re-render after every load and stale change, until the tab closes.
@@ -174,8 +192,7 @@ export class DiffView {
       cx.spawn(async (cx) => {
         while (this.live === live) {
           await new Promise((resolve) => { const off = live.onChange(() => { off(); resolve(undefined); }); });
-          if (live.doc && this.cursor.loaded(this.anchors(diffMode()).length)) this.showCurrent();
-          cx.notify();
+          if (live.doc && this.cursor.loaded(this.anchors(diffMode()).length)) this.showCurrent();          cx.notify();
         }
       });
     }
@@ -580,7 +597,7 @@ export class DiffView {
     return el
       .when(changed, (e) => e.bg(base + TINT))
       .child(div().w(gutterW).flex_none().pr(8).text_right().text_color(changed ? t.muted : t.dim).child(String(cell.line)))
-      .child(this.text(t, cell.text, cell.changed, base))
+      .child(this.text(t, cell.text, cell.changed, base, cell.tokens))
       .when(!!cell.noeol, (e) => e.child(this.noEol(t)));
   }
 
@@ -599,18 +616,20 @@ export class DiffView {
       .child(gutter(row.a))
       .child(gutter(row.b))
       .child(div().w(14).flex_none().text_color(changed ? base : t.dim).child(row.kind === "add" ? "+" : row.kind === "del" ? "−" : ""))
-      .child(this.text(t, row.text, row.changed, base))
+      .child(this.text(t, row.text, row.changed, base, row.tokens))
       .when(!!row.noeol, (e) => e.child(this.noEol(t)));
   }
 
   /**
    * A line's text from the pan column on, with its changed part (if any) in the
-   * stronger tint of `base`. When panned, a one-column ‹ cell (blank if only
-   * spaces are hidden) keeps columns aligned; … ends a line cut off on the right.
+   * stronger tint of `base` and each token in its kind's colour. When panned, a
+   * one-column ‹ cell (blank if only spaces are hidden) keeps columns aligned;
+   * … ends a line cut off on the right.
    * @param {Record<string, string>} t @param {string} text @param {[number, number] | undefined} changed @param {string} base
+   * @param {import("../core/syntax.js").TokenSpan[] | undefined} tokens
    */
-  text(t, text, changed, base) {
-    const all = displaySegments(text, changed);
+  text(t, text, changed, base, tokens) {
+    const all = displaySegments(text, changed, tokens);
     const cols = this.cols;
     let win = columns(all, this.pan, cols);
     if (win.right) win = { ...columns(all, this.pan, cols - 1), right: true };
@@ -618,7 +637,14 @@ export class DiffView {
     return h_flex().flex_1().min_w(0).overflow_hidden().whitespace_nowrap()
       .when(this.pan > 0, (e) => e.child(div().w(charW()).flex_none().text_color(t.accent).child(win.left ? "‹" : "")))
       .children(segs.length
-        ? segs.map((g, i) => (i === segs.length - 1 ? div().truncate() : div().flex_none()).when(g.hl, (e) => e.bg(base + STRONG).rounded(2)).child(g.s))
+        // A Changed span may cross tokens: only its outer ends are rounded, so it stays one block.
+        ? segs.map((g, i) => (i === segs.length - 1 ? div().truncate() : div().flex_none())
+          .when(g.kind !== "plain", (e) => e.text_color(t[KIND_COLOURS[g.kind]]))
+          .when(g.kind === "comment", (e) => e.italic())
+          .when(g.hl, (e) => e.bg(base + STRONG))
+          .when(g.hl && !segs[i - 1]?.hl, (e) => e.rounded_l(2))
+          .when(g.hl && !segs[i + 1]?.hl, (e) => e.rounded_r(2))
+          .child(g.s))
         : [div().child(" ")])
       .when(win.right, (e) => e.child(div().flex_none().text_color(t.dim).child("…")));
   }

@@ -6,7 +6,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const CORE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "mods", "herdr-app-git-workbench", "src", "core");
+const SRC = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "mods", "herdr-app-git-workbench", "src");
+const CORE = path.join(SRC, "core");
+// The vendored Prism modules the core loads with import() (scripts/build-prism.mjs).
+const VENDOR = path.join(SRC, "vendor");
 
 const FORBIDDEN = [
   [/(?:from\s*|import\s*\(\s*|import\s+)["'](?:herdr|gpui-[^"']*)["']/, "imports herdr or gpui-*"],
@@ -33,10 +36,12 @@ test("the purity check catches forbidden imports", () => {
   assert.deepEqual(violations(`import fs from "node:fs";`), ["imports a Node built-in"]);
   assert.deepEqual(violations(`setTimeout(f, 1)`), ["uses a host-only global (use the platform port)"]);
   assert.deepEqual(violations(`import { x } from "./herdr-free.js";`), []);
+  assert.deepEqual(violations("const m = await import(`../vendor/prism/${id}.js`);"), []);
 });
 
-test("the core imports nothing host-specific", () => {
-  const files = sources(CORE);
+test("the core and the vendored modules import nothing host-specific", () => {
+  const files = [...sources(CORE), ...sources(VENDOR)];
+  assert.ok(files.some((f) => f.startsWith(VENDOR)), "no vendored sources found");
   assert.ok(files.length > 0, "no core sources found");
   for (const file of files) {
     assert.deepEqual(violations(fs.readFileSync(file, "utf8")), [], path.relative(CORE, file));

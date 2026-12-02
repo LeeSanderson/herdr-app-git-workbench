@@ -5,6 +5,10 @@
   "scripts": {
     "sync": "node scripts/dev-sync.mjs",
     "dev": "node scripts/dev-sync.mjs --watch",
+    "build:prism": "node scripts/build-prism.mjs",
     "test": "node --test \"test/*.test.js\""
+  },
+  "devDependencies": {
+    "prismjs": "1.30.0"
   }
 }

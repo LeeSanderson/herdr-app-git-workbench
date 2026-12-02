@@ -100,7 +100,7 @@ export function createWorkbench(platform) {
      * @param {import("./diff-target.js").DiffTarget} target
      */
     loadDiff(target) {
-      return loadDiff(git, target);
+      return loadDiff(git, target, { pause: () => platform.sleep(0) });
     },
 
     /**

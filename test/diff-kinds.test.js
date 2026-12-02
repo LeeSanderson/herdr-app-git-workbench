@@ -119,12 +119,12 @@ test("a line-ending change from LF to CRLF keeps the CR in the text and marks it
   const rows = (await load(root, { path: "a.txt", status: "M", group: "changes" })).rows("split");
   assert.deepEqual(rows.map(pic), ["mod 1:one | 1:one\r", "ctx 2:two | 2:two"]);
   assert.deepEqual(rows[0].right.changed, [3, 4]);
-  assert.deepEqual(displaySegments(rows[0].right.text, rows[0].right.changed), [{ s: "one", hl: false }, { s: "␍", hl: true }]);
+  assert.deepEqual(displaySegments(rows[0].right.text, rows[0].right.changed), [{ s: "one", hl: false, kind: "plain" }, { s: "␍", hl: true, kind: "plain" }]);
 });
 
 test("tabs expand to 4-column stops, counted across highlighted parts", () => {
-  assert.deepEqual(displaySegments("\tx\ty", undefined), [{ s: "    x   y", hl: false }]);
-  assert.deepEqual(displaySegments("ab\tc\td", [3, 4]), [{ s: "ab  ", hl: false }, { s: "c", hl: true }, { s: "   d", hl: false }]);
+  assert.deepEqual(displaySegments("\tx\ty", undefined), [{ s: "    x   y", hl: false, kind: "plain" }]);
+  assert.deepEqual(displaySegments("ab\tc\td", [3, 4]), [{ s: "ab  ", hl: false, kind: "plain" }, { s: "c", hl: true, kind: "plain" }, { s: "   d", hl: false, kind: "plain" }]);
 });
 
 /** Runs `git apply --cached --check` on `patch` in `root`; throws if git rejects it. */

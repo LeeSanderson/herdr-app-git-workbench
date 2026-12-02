@@ -4,14 +4,17 @@
 
 import { buildRows } from "./rows.js";
 import { actionError } from "./errors.js";
+import { tokenizeLines } from "./syntax.js";
 
 /** @typedef {ReturnType<import("./git.js").createGit>} Git */
 /** @typedef {import("./diff-target.js").DiffTarget} DiffTarget */
 /**
  * One line of the patch body. `a`/`b` are old/new line numbers; `text` is raw
  * (no prefix, no newline; a CR of a CRLF line is kept for the UI to show).
- * @typedef {{ kind: "ctx" | "del" | "add", a?: number, b?: number, text: string, noeol?: true }} PatchLine
+ * `oldTokens`/`newTokens` are its Syntax colouring on the old/new side, when that side's language is known.
+ * @typedef {{ kind: "ctx" | "del" | "add", a?: number, b?: number, text: string, noeol?: true, oldTokens?: TokenSpan[], newTokens?: TokenSpan[] }} PatchLine
  */
+/** @typedef {import("./syntax.js").TokenSpan} TokenSpan */
 
 /**
  * A run of unchanged lines left out of a truncated diff (see LINE_LIMIT), before
@@ -93,10 +96,14 @@ async function lineCount(git, target, which) {
  * sections load (`truncated`), with gap rows for the unchanged lines between them.
  * Errors are values: a failed diff resolves `{ ok: false, error }`; only
  * GitNotFound and GitTimeout reject.
+ * Syntax colouring is part of the load: the document arrives already coloured.
+ * `pause` is a real yield to the host, awaited between pieces of tokenizing
+ * (Herdr stops JavaScript that runs too long without one).
  * @param {Git} git @param {DiffTarget} target
+ * @param {{ pause?: () => Promise<void> }} [opts]
  * @returns {Promise<DiffResult>}
  */
-export async function loadDiff(git, target) {
+export async function loadDiff(git, target, { pause } = {}) {
   const { machine, toplevel } = target.repository;
   const [oldLines, newLines] = await Promise.all([lineCount(git, target, "left"), lineCount(git, target, "right")]);
   const lines = Math.max(oldLines, newLines);
@@ -110,7 +117,36 @@ export async function loadDiff(git, target) {
   // `--no-index` exits 1 when the files differ; anything above that is an error.
   const failed = args.includes("--no-index") ? r.code > 1 || r.code < 0 : !r.ok;
   if (failed) return { ok: false, error: actionError(r.stderr, "git diff failed") };
-  return { ok: true, doc: createDiffDocument(target, parsePatch(r.stdout, truncated ? oldLines : undefined), { truncated, lines }) };
+  const patch = parsePatch(r.stdout, truncated ? oldLines : undefined);
+  await colour(patch.body, "old", target.oldPath, pause);
+  await colour(patch.body, "new", target.newPath, pause);
+  return { ok: true, doc: createDiffDocument(target, patch, { truncated, lines }) };
+}
+
+/**
+ * Syntax colouring for one side: rebuilds that side's text from the body
+ * (context and deleted lines for the old side, context and added lines for the
+ * new), tokenizes each loaded section once with the grammar for `path`, and
+ * attaches each line's spans as its oldTokens/newTokens. An Unloaded section
+ * (gap) starts a new section. Leaves the lines alone when the language is unknown.
+ * Sections are tokenized one after another, so no two run between pauses.
+ * @param {(PatchLine | GapLine)[]} body @param {"old" | "new"} side @param {string} path
+ * @param {(() => Promise<void>) | undefined} pause
+ */
+async function colour(body, side, path, pause) {
+  const skip = side === "old" ? "add" : "del";
+  /** @type {PatchLine[][]} */
+  const sections = [[]];
+  for (const l of body) {
+    if (l.kind === "gap") sections.push([]);
+    else if (l.kind !== skip) sections[sections.length - 1].push(l);
+  }
+  const key = side === "old" ? "oldTokens" : "newTokens";
+  for (const section of sections) {
+    if (!section.length) continue;
+    const spans = await tokenizeLines(path, section.map((l) => l.text), pause);
+    if (spans) section.forEach((l, i) => { l[key] = spans[i]; });
+  }
 }
 
 /**

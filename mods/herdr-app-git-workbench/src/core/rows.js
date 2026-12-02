@@ -5,8 +5,10 @@
 /**
  * One side of a split row. `line` is that side's line number.
  * `changed` (modified rows only) is the [start, end) of the part that differs from the other side.
- * @typedef {{ line: number, text: string, noeol?: true, changed?: [number, number] }} Half
+ * `tokens` is its Syntax colouring, when that side's language is known.
+ * @typedef {{ line: number, text: string, noeol?: true, changed?: [number, number], tokens?: TokenSpan[] }} Half
  */
+/** @typedef {import("./syntax.js").TokenSpan} TokenSpan */
 /**
  * A split row: both sides of one line. `left`/`right` is null for the empty half
  * of an unpaired deletion or addition. `block` numbers the change block a change row is in.
@@ -17,7 +19,8 @@
  * An inline row: one line of the file. `a`/`b` are its old/new line numbers
  * (context rows have both, a deletion only `a`, an addition only `b`).
  * `changed` (paired change lines only) is the [start, end) that differs from its pair.
- * @typedef {{ kind: "ctx" | "del" | "add", a?: number, b?: number, text: string, noeol?: true, changed?: [number, number], block?: number }} InlineRow
+ * `tokens` is its Syntax colouring (the new side's for context), when the language is known.
+ * @typedef {{ kind: "ctx" | "del" | "add", a?: number, b?: number, text: string, noeol?: true, changed?: [number, number], block?: number, tokens?: TokenSpan[] }} InlineRow
  */
 /**
  * A run of unchanged lines a truncated diff leaves out (the same in both modes).
@@ -113,8 +116,18 @@ export function intraline(x, y) {
   return { prefix, suffix };
 }
 
-/** @param {PatchLine} l @param {number} line @returns {Half} */
-const half = (l, line) => (l.noeol ? { line, text: l.text, noeol: true } : { line, text: l.text });
+/**
+ * One side of a line. `side` picks the line number and Syntax colouring to show.
+ * @param {PatchLine} l @param {"old" | "new"} side @returns {Half}
+ */
+const half = (l, side) => {
+  /** @type {Half} */
+  const h = { line: /** @type {number} */ (side === "old" ? l.a : l.b), text: l.text };
+  if (l.noeol) h.noeol = true;
+  const tokens = side === "old" ? l.oldTokens : l.newTokens;
+  if (tokens) h.tokens = tokens;
+  return h;
+};
 
 /**
  * Walks the body as context lines and change blocks. A change block is a run of
@@ -166,13 +179,13 @@ function splitRows(body) {
   /** @type {(SplitRow | GapRow)[]} */
   const out = [];
   walk(body, (g) => out.push(g),
-    (l) => out.push({ kind: "ctx", left: half(l, l.a), right: half(l, l.b) }),
+    (l) => out.push({ kind: "ctx", left: half(l, "old"), right: half(l, "new") }),
     (dels, adds, block) => {
       for (let j = 0; j < Math.max(dels.length, adds.length); j++) {
         const d = dels[j];
         const a = adds[j];
-        const left = d ? half(d, d.a) : null;
-        const right = a ? half(a, a.b) : null;
+        const left = d ? half(d, "old") : null;
+        const right = a ? half(a, "new") : null;
         const ranges = pairRanges(d, a);
         if (left && right && ranges) {
           left.changed = ranges.del;
@@ -195,6 +208,9 @@ function inlineRows(body) {
     if (l.a !== undefined) r.a = l.a;
     if (l.b !== undefined) r.b = l.b;
     if (l.noeol) r.noeol = true;
+    // A deletion shows the old side's colouring; context and additions the new side's.
+    const tokens = l.kind === "del" ? l.oldTokens : l.newTokens;
+    if (tokens) r.tokens = tokens;
     return Object.assign(r, extra);
   };
   walk(body, (g) => out.push(g),
