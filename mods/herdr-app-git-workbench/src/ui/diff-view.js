@@ -184,7 +184,8 @@ export class DiffView {
     /** The last shown rows and what they were made from. @type {{ key: unknown[], rows: readonly any[] } | null} */
     this.shownCache = null;
     // A new Diff tab takes the keyboard so n/p/i work straight away (unverified in the app).
-    this.handle.focus();    if (this.target) {
+    this.handle.focus();
+    if (this.target) {
       claimTab(this.target);
       const live = (this.live = createLiveDiff(workbench, this.target));
       // Re-render after every load and stale change, until the tab closes.
@@ -192,7 +193,8 @@ export class DiffView {
       cx.spawn(async (cx) => {
         while (this.live === live) {
           await new Promise((resolve) => { const off = live.onChange(() => { off(); resolve(undefined); }); });
-          if (live.doc && this.cursor.loaded(this.anchors(diffMode()).length)) this.showCurrent();          cx.notify();
+          if (live.doc && this.cursor.loaded(this.anchors(diffMode()).length)) this.showCurrent();
+          cx.notify();
         }
       });
     }

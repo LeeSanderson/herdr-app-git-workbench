@@ -31,7 +31,7 @@ const SECTIONS = "-U3";
 export const LINE_LIMIT = 5000;
 /** A side with a line longer than this many characters is not coloured. */
 export const LONG_LINE = 2000;
-const DIFF_FLAGS =["diff", "--no-color", "--no-ext-diff", "--no-textconv"];
+const DIFF_FLAGS = ["diff", "--no-color", "--no-ext-diff", "--no-textconv"];
 
 /**
  * What loading a Diff target gives: its document, or why Git couldn't diff it.

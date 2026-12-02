@@ -19,3 +19,7 @@ Herdr's native `Editor` colours code, but it keeps the tokens to itself and has 
 - Grammars load the first time a Diff view needs them, so Herdr startup and the Source Control panel never pay for Prism. The first diff of a language may show plain text until its grammar has loaded. If the runtime lacks dynamic `import()`, fall back to one bundle loaded when the first Diff view opens.
 - Tokenizing lives in `src/core/`: each side is rebuilt and tokenized once when a diff loads. Files over the line limit only load changed sections, which are tokenized one at a time and may be coloured wrongly inside a multi-line comment or string. A side with a line over 2000 characters isn't coloured.
 - Token colours avoid `ansi1`/`ansi2`, which mean removed/added.
+
+## Addendum: dynamic `import()` works in Herdr
+
+Checking `import()` was the first implementation task (#55), and Herdr's mod runtime supports it. The one-bundle fallback above was therefore not built: `src/core/syntax.js` loads the language table, Prism's core and each grammar with `import()`.
