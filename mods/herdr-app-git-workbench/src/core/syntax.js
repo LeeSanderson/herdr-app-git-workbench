@@ -15,26 +15,31 @@
  * @typedef {{ start: number, end: number, kind: TokenKind }} TokenSpan
  */
 
-/** File extension → Prism grammar id. Hand-kept for now; ticket #56 generates it. */
-const EXTENSIONS = /** @type {Record<string, string>} */ ({
-  js: "javascript",
-  mjs: "javascript",
-  cjs: "javascript",
-  ts: "typescript",
-  jsx: "jsx",
-  tsx: "tsx",
-});
+/**
+ * The extension and filename table (src/vendor/linguist/, generated from GitHub
+ * Linguist), loaded with the first grammar.
+ * @type {Promise<{ FILENAMES: Record<string, string>, EXTENSIONS: Record<string, string> }> | null}
+ */
+let table = null;
 
 /**
- * The Prism grammar id for a path, or null when the Workbench doesn't know its language.
+ * The Prism grammar id for a path, or null when the Workbench doesn't know its
+ * language: its filename if well known (Dockerfile, .gitignore), else its
+ * longest known extension (".blade.php" before ".php"). The content is never
+ * looked at.
  * @param {string} path a repository-relative path with forward slashes
- * @returns {string | null}
+ * @returns {Promise<string | null>}
  */
-export function grammarFor(path) {
+async function grammarFor(path) {
+  table ??= import("../vendor/linguist/languages.js").catch((e) => { table = null; throw e; });
+  const { FILENAMES, EXTENSIONS } = await table;
   const name = path.slice(path.lastIndexOf("/") + 1);
-  const dot = name.lastIndexOf(".");
-  if (dot <= 0) return null;
-  return EXTENSIONS[name.slice(dot + 1).toLowerCase()] ?? null;
+  if (Object.hasOwn(FILENAMES, name)) return FILENAMES[name];
+  const lower = name.toLowerCase();
+  for (let dot = lower.indexOf(".", 1); dot > 0; dot = lower.indexOf(".", dot + 1)) {
+    if (Object.hasOwn(EXTENSIONS, lower.slice(dot))) return EXTENSIONS[lower.slice(dot)];
+  }
+  return null;
 }
 
 /** Prism type (or alias) → kind. Types not listed are plain. */
@@ -55,17 +60,27 @@ const KINDS = /** @type {Record<string, TokenKind>} */ ({
 const EMBEDDED = new Set(["interpolation", "script"]);
 
 /**
+ * Whether a token holds embedded code: one of EMBEDDED, or aliased
+ * `language-<id>` as Prism marks code in another language (PHP in HTML, SQL in
+ * a string), except a regex's source, which stays a string.
+ * @param {string} type @param {string[]} aliases
+ */
+const embedded = (type, aliases) =>
+  EMBEDDED.has(type) || aliases.some((a) => a.startsWith("language-") && a !== "language-regex");
+
+/**
  * A Prism token's kind: its type, else the first alias that has one. A token
  * with neither takes its parent's kind (the parts of a regex are a string),
  * unless it holds embedded code.
  * @param {PrismToken} t @param {TokenKind} parent @returns {TokenKind}
  */
 function kindOf(t, parent) {
-  for (const name of [t.type, ...(t.alias === undefined ? [] : Array.isArray(t.alias) ? t.alias : [t.alias])]) {
+  const aliases = t.alias === undefined ? [] : Array.isArray(t.alias) ? t.alias : [t.alias];
+  for (const name of [t.type, ...aliases]) {
     const kind = KINDS[name];
     if (kind) return kind;
   }
-  return EMBEDDED.has(t.type) ? "plain" : parent;
+  return embedded(t.type, aliases) ? "plain" : parent;
 }
 
 /** @type {Map<string, Promise<{ tokenize(text: string): PrismNode[] } | null>>} */
@@ -124,8 +139,9 @@ const CHUNK = 16000;
  * @returns {Promise<TokenSpan[][] | null>}
  */
 export async function tokenizeLines(path, lines, pause = () => Promise.resolve()) {
-  const id = grammarFor(path);
-  if (!id || !lines.length) return null;
+  if (!lines.length) return null;
+  const id = await grammarFor(path).catch(() => null);
+  if (!id) return null;
   const grammar = await loadGrammar(id);
   if (!grammar) return null;
   try {

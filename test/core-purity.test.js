@@ -44,6 +44,9 @@ test("the core and the vendored modules import nothing host-specific", () => {
   assert.ok(files.some((f) => f.startsWith(VENDOR)), "no vendored sources found");
   assert.ok(files.length > 0, "no core sources found");
   for (const file of files) {
-    assert.deepEqual(violations(fs.readFileSync(file, "utf8")), [], path.relative(CORE, file));
+    let found = violations(fs.readFileSync(file, "utf8"));
+    // A grammar's keyword lists name things like Arduino's setTimeout; only Prism's core runs code.
+    if (file.startsWith(path.join(VENDOR, "prism")) && !file.endsWith("core.js")) found = found.filter((v) => !v.startsWith("uses a host-only global"));
+    assert.deepEqual(found, [], path.relative(CORE, file));
   }
 });

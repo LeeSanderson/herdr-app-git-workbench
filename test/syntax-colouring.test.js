@@ -125,3 +125,47 @@ test("rows revealed by opening a Fold carry kinds", async () => {
     assert.deepEqual(kinds(text, first.right?.tokens ?? first.tokens), ["keyword:const", "number:0"], mode);
   }
 });
+
+test("a Dockerfile is recognised by its filename", async () => {
+  const root = initRepo({ files: { "build/Dockerfile": lines(["FROM node:20", "RUN npm ci"]) } });
+  write(root, "build/Dockerfile", lines(["FROM node:22", "RUN npm ci"]));
+  const rows = (await load(root, "build/Dockerfile")).rows("split");
+  assert.deepEqual(halfKinds(rows[1].right), ["keyword:RUN"]);
+});
+
+test("a staged rename a.js → a.ts colours each side by its own path", async () => {
+  const body = ["// one", "// two", "// three"];
+  const root = initRepo({ files: { "a.js": lines([...body, "type T = string;"]) } });
+  git(root, "mv", "a.js", "a.ts");
+  write(root, "a.ts", lines([...body, "type U = string;"]));
+  git(root, "add", "a.ts");
+  const doc = docOf(await loadDiff(gitRunner, diffTargetFor({ machine: null, toplevel: root }, { path: "a.ts", oldPath: "a.js", status: "R", group: "staged" })));
+  const row = doc.rows("split")[3];
+  assert.equal(row.kind, "mod");
+  // JavaScript has no `type` keyword or `string` type. (Both take a capital letter for a constant.)
+  assert.deepEqual(halfKinds(row.left), ["number:T"]);
+  assert.deepEqual(halfKinds(row.right), ["keyword:type", "number:U", "type:string"]);
+});
+
+/** The new side's kinds on the one changed line of a two-line file whose second line changes. */
+async function changedKinds(path, first, before, after) {
+  const root = initRepo({ files: { [path]: lines([first, before]) } });
+  write(root, path, lines([first, after]));
+  return halfKinds((await load(root, path)).rows("split")[1].right);
+}
+
+test("C#, Python, YAML, Go and Terraform get tokens by their extensions", async () => {
+  // C# is built on Prism's C-like grammar, which must load first; neither has loaded yet.
+  assert.deepEqual(await changedKinds("src/App.cs", "// app", `var s = "a";`, `string s = "b";`), ["keyword:string", `string:"b"`]);
+  assert.deepEqual(await changedKinds("tool.py", "# tool", "def f(): pass", "def g(): return None"),
+    ["keyword:def", "function:g", "keyword:return", "number:None"]);
+  assert.deepEqual(await changedKinds("ci/build.yml", "on: push", "name: old", "name: 'new'"), ["keyword:name", "string:'new'"]);
+  assert.deepEqual(await changedKinds("main.go", "package main", "var x = 1", "func f() {}"), ["keyword:func", "function:f"]);
+  assert.deepEqual(await changedKinds("infra/main.tf", "# infra", `a = "x"`, `b = "y"`), ["tag:b", `string:"y"`]);
+});
+
+test("PHP inside an HTML attribute is coloured as PHP, not as the attribute's string", async () => {
+  const kinds = await changedKinds("page.php", "<p>hi</p>", `<a href="<?php echo $old; ?>">x</a>`, `<a href="<?php echo $url; ?>">x</a>`);
+  assert.ok(kinds.includes("keyword:echo"), kinds.join(", "));
+  assert.ok(!kinds.includes("string:$url"), kinds.join(", "));
+});
