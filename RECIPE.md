@@ -45,7 +45,10 @@ change, or a file of a commit, opens a side-by-side (or inline) diff.
   Body: one virtual list of rows, `ceil(font_size × 1.6)` px each, with line numbers;
   added rows `ansi2` + `1c` alpha, removed `ansi1` + `1c`, the changed middle of a
   modified line at `55` alpha, an empty half in `canvas`, gap rows in `raised`, and a
-  3 px `accent` bar on the current change. A thin notice band for binary, new,
+  3 px `accent` bar on the current change. Syntax colouring sets only the text
+  colour: comment `dim` (italic), keyword `ansi5`, string `ansi3`, function `ansi4`,
+  type `ansi6`, number `ansi13`, tag `ansi12`, the rest `foreground` (never `ansi1`
+  or `ansi2`). A thin notice band for binary, new,
   deleted and untracked files, a large-file fallback, or a mode change.
 
 ## How it behaves
@@ -97,6 +100,11 @@ change, or a file of a commit, opens a side-by-side (or inline) diff.
   after every sync.
 - Diff keys: `n`/`F7`, `p`/`Shift+F7`, `←`/`→`/`Home` pan, `i` mode, `r` reload.
   The mode is shared by every Diff view and remembered.
+- Syntax colouring: `loadDiff` tokenizes each side once as the diff loads (whole
+  file, or each changed section on its own over 5,000 lines). Language by exact
+  file name, else the longest known extension, lower-cased; never by content.
+  Unknown language, a grammar that fails, or any line over 2,000 characters on a
+  side: that side stays plain, the diff opens anyway. Reloads re-colour.
 - Clicking a change whose Diff tab is open selects that tab instead of opening
   another.
 - Mod commands `refresh`, `stage_all`, `unstage_all`, `commit` act only in the
@@ -118,6 +126,22 @@ change, or a file of a commit, opens a side-by-side (or inline) diff.
   getSetting, setSetting}`.
 - `src/ui/`: the panel, the Graph section, the Diff view, the tab registry and the
   Herdr platform.
+- **Syntax colouring** (ADR 0001): `src/core/syntax.js` is the only module that
+  refers to `src/vendor/`, and only through dynamic `import()`, called from
+  `loadDiff`. The language table and Prism core load with the first grammar a Diff
+  view needs; Herdr startup and the Source Control panel never load them. No bundle
+  fallback: Herdr's runtime supports `import()`.
+- **Generated, committed files** (from `scripts/build-prism.mjs`, run with
+  `npm run build:prism`; `-- --check` verifies, and `npm test` runs it):
+  - `src/vendor/prism/`: Prism 1.30.0 (pinned dev dependency `prismjs`), core plus
+    all 297 grammars as ES modules (~1.6 MB), each importing the grammars it needs.
+    MIT, Copyright (c) 2012 Lea Verou, in `src/vendor/prism/LICENSE`.
+  - `src/vendor/linguist/languages.js` (~28 KB): file name and extension → grammar,
+    from GitHub Linguist v9.7.0's `languages.yml` (committed input
+    `scripts/linguist/languages.yml`) plus exception lists kept by hand in the build
+    script. MIT, Copyright (c) 2017 GitHub, Inc., in `src/vendor/linguist/LICENSE`
+    (from `scripts/linguist/LICENSE`).
+  - Build-only dev dependency: `yaml` 2.8.1.
 - **`herdr` functions:** `exec`, `readTextFile`, `watchFolder`, `spaces`, `focused`,
   `panes`, `home`, `theme`, `settings`, `shared`/`setShared` (`gitwb.diffMode`, and
   `gitwb.refFilter.<repository id>` and `gitwb.graphSplit.<repository id>` through
@@ -164,7 +188,15 @@ install step for the Graph.
 - `git restore --staged` fails on an unborn branch: use `git reset -q -- <paths>`.
 - `flex_shrink()` needs an argument; a `v_virtual_list` needs a definite height and
   `w_full()` rows; in a `mod.open` overlay, absolutely positioned lists collapse.
-- No syntax highlighting (no tokenizer for mods), no 3-way merge.
+- Herdr's API exposes no tokens (its `Editor` keeps them), so the mod ships its
+  own tokenizer, vendored Prism. Don't edit `src/vendor/` by hand: change the build script and rebuild.
+- Herdr stops mod JavaScript that runs about 0.5 s without a real yield. Prism
+  tokenizes in pieces of about 16,000 characters with `platform.sleep(0)` between
+  them; a comment or string longer than a piece may be coloured wrongly after the
+  cut. A file near the 5,000-line limit takes a few seconds to colour.
+- Over 5,000 lines each changed section is tokenized alone, so one starting inside
+  a multi-line comment or string may be coloured wrongly.
+- No 3-way merge.
 - `exec()` can't stream or cancel: no `--progress`, and a timed-out sync loses
   Git's partial output. On Windows its timeout stops only the process it started
   (Git for Windows' `cmd\git.exe` launcher); Git's own processes run on, hence the
@@ -182,7 +214,8 @@ install step for the Graph.
 - In a repository with a modified, an untracked and a staged file, each is in the
   right list; ticking moves it between Unstaged and Staged, and `git status` agrees.
 - Clicking a modified file opens a `Δ <file>` tab with tints and intra-line detail;
-  clicking it again selects the same tab.
+  clicking it again selects the same tab. A `.js` file's keywords, strings and
+  comments are coloured; a file with an unknown extension shows plain text.
 - 🗑 then Confirm restores the file; Cancel leaves it.
 - A commit with a message empties the Staged list and the box; a failing
   `pre-commit` hook shows its output in the error strip.
