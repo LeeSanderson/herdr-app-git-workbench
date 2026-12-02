@@ -795,8 +795,6 @@ export const EXTENSIONS = {
   ".rdf": "markup",
   ".re": "reason",
   ".reek": "yaml",
-  ".regex": "regex",
-  ".regexp": "regex",
   ".rego": "rego",
   ".rei": "reason",
   ".res": "rescript",

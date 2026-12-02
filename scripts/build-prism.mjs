@@ -65,6 +65,16 @@ const LANGUAGE_EXCEPTIONS = /** @type {Record<string, string | null>} */ ({
 });
 
 /**
+ * Prism grammars that aren't file formats: they colour code inside other
+ * grammars (a regex literal, a doc comment, a URL) and get no extension or
+ * filename, even where a Linguist language matches them.
+ */
+const NOT_FILE_FORMATS = new Set([
+  "css-extras", "javadoc", "javadoclike", "js-extras", "js-templates", "jsdoc",
+  "markup-templating", "php-extras", "phpdoc", "regex", "t4-templating", "uri", "xml-doc",
+]);
+
+/**
  * Extensions (lower case) and filenames claimed by more than one language,
  * where no single one has it as its primary extension, or Linguist's choice
  * isn't the common one. null gives it no grammar. The script fails on any
@@ -154,14 +164,15 @@ export function generate() {
 /**
  * The extension and filename table: every Linguist language whose name or an
  * alias is a Prism id or alias (or that LANGUAGE_EXCEPTIONS names) gives its
- * extensions and filenames that grammar. Prism grammars no Linguist language
- * matches (regex-only helpers such as jsdoc or uri) get no entry.
+ * extensions and filenames that grammar. Grammars that aren't file formats
+ * (NOT_FILE_FORMATS: regex, jsdoc, uri…) get no entry.
  * @param {Record<string, { alias?: string | string[] }>} prism
  */
 function languageTable(prism) {
   const linguist = YAML.parse(readText(path.join(LINGUIST_DIR, "languages.yml")));
   /** @type {Map<string, string>} Prism id or alias (lower case) → id */
   const prismName = new Map();
+  for (const id of NOT_FILE_FORMATS) if (!prism[id]) throw new Error(`NOT_FILE_FORMATS names unknown Prism grammar "${id}"`);
   for (const [id, meta] of Object.entries(prism)) for (const n of [id, ...list(meta.alias)]) prismName.set(n.toLowerCase(), id);
 
   /** @type {Record<string, { id: string, primary: boolean }[]>} */
@@ -178,7 +189,7 @@ function languageTable(prism) {
       const lower = name.toLowerCase();
       id = [lower, lower.replace(/ /g, "-"), ...list(lang.aliases)].map((n) => prismName.get(n)).find(Boolean);
     }
-    if (!id) continue;
+    if (!id || NOT_FILE_FORMATS.has(id)) continue;
     if (!prism[id]) throw new Error(`Linguist "${name}" maps to unknown Prism grammar "${id}"`);
     list(lang.extensions).forEach((e, i) => (byExt[e.toLowerCase()] ??= []).push({ id, primary: i === 0 }));
     for (const f of list(lang.filenames)) (byName[f] ??= []).push({ id, primary: false });

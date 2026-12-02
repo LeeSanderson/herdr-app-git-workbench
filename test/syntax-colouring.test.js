@@ -72,6 +72,24 @@ test("a file with an unknown extension has no tokens and rows as before", async 
   assert.deepEqual(doc.rows("inline")[2], { kind: "ctx", a: 2, b: 2, text: "// two" });
 });
 
+test("a .regex file has no tokens: grammars that aren't file formats are only used inside others", async () => {
+  const root = initRepo({ files: { "p.regex": lines(["(a|b)+"]) } });
+  write(root, "p.regex", lines(["(a|c)+"]));
+  const rows = (await load(root, "p.regex")).rows("split");
+  assert.equal(rows[0].left.tokens, undefined);
+  assert.equal(rows[0].right.tokens, undefined);
+});
+
+test("file names match exactly, as Linguist lists them; extensions in any case", async () => {
+  const root = initRepo({ files: { makefile: lines(["# a", "all:"]), DOCKERFILE: lines(["FROM a"]), "A.JS": lines(["// a", "x();"]) } });
+  write(root, "makefile", lines(["# a", "build:"]));
+  write(root, "DOCKERFILE", lines(["FROM b"]));
+  write(root, "A.JS", lines(["// a", "y();"]));
+  assert.deepEqual(halfKinds((await load(root, "makefile")).rows("split")[0].right), ["comment:# a"]);
+  assert.equal((await load(root, "DOCKERFILE")).rows("split")[0].right.tokens, undefined);
+  assert.deepEqual(halfKinds((await load(root, "A.JS")).rows("split")[0].right), ["comment:// a"]);
+});
+
 test("a binary .js file and a mode-only .js change still have no rows", async () => {
   const root = initRepo({ files: { "bin.js": Buffer.from([0, 1, 2, 0]), "run.js": lines(["x();"]) } });
   write(root, "bin.js", Buffer.from([0, 3, 4, 0]));
