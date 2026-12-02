@@ -8,6 +8,10 @@
 
 **Fold**: A run of unchanged lines a Diff view hides, shown as one row that expands to reveal them. The lines around each change stay visible as context; runs too short to be worth hiding are never folded.
 
+**Changed span**: The part of a modified line that actually differs from its counterpart on the other side, shown with a stronger tint than the rest of the line.
+
+**Syntax colouring**: Text in a Diff view coloured by what each piece of code is (keyword, string, comment…) in the file's language. It changes only the text colour, never the added/removed tints. Files in a language the Workbench doesn't know show plain text.
+
 **Unloaded section**: A run of unchanged lines left out of a very large file's Diff view because they were never read. Unlike a Fold it cannot be expanded.
 
 **Repository**: The single Git repository the Workbench is following, resolved from the folder of the terminal last focused in the shown Herdr space, or, until one has had focus, where the space's first terminal is now, else the space's own folder (where its new terminals start).
